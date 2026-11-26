@@ -1,0 +1,466 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CUDA Fatbin Explorer</title>
+
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --panel: #f7f8f5;
+    --text: #37352f;
+    --muted: #787774;
+    --border: #dededb;
+    --green: #76b900;
+    --active: #e9f4d5;
+    --danger: #d44c47;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919;
+      --panel: #252525;
+      --text: #e8e8e8;
+      --muted: #999999;
+      --border: #414141;
+      --active: #303f20;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont,
+      "Segoe UI", "PingFang SC", sans-serif;
+  }
+
+  main {
+    max-width: 760px;
+    margin: auto;
+    padding: 22px;
+  }
+
+  .eyebrow {
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 1.8px;
+    font-weight: 600;
+  }
+
+  h1 {
+    font-size: 22px;
+    margin: 8px 0;
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 22px;
+  }
+
+  .label {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+
+  button {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 10px 2px;
+    border-radius: 6px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all .2s ease;
+  }
+
+  button:hover {
+    border-color: var(--green);
+  }
+
+  button.active {
+    background: var(--active);
+    border-color: var(--green);
+    font-weight: 600;
+  }
+
+  .fatbin {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    background: var(--panel);
+  }
+
+  .fatbin-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+    font-weight: 600;
+  }
+
+  .fatbin-header small {
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 12px;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--muted);
+    font-family: monospace;
+    font-size: 14px;
+    transition: all .3s ease;
+  }
+
+  .entry.active {
+    background: var(--active);
+    border-color: var(--green);
+    color: var(--text);
+    box-shadow: inset 3px 0 var(--green);
+    font-weight: 600;
+  }
+
+  .check {
+    color: var(--green);
+    opacity: 0;
+    transition: opacity .2s;
+  }
+
+  .entry.active .check {
+    opacity: 1;
+  }
+
+  .connector {
+    position: relative;
+    height: 45px;
+    width: 2px;
+    background: var(--green);
+    margin: 0 auto;
+  }
+
+  .connector::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: -4px;
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid var(--green);
+    border-bottom: 2px solid var(--green);
+    transform: rotate(45deg);
+  }
+
+  .particle {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    left: -3px;
+    animation: transfer 1.2s infinite;
+  }
+
+  @keyframes transfer {
+    from { top: 0; opacity: 0; }
+    20%  { opacity: 1; }
+    80%  { opacity: 1; }
+    to   { top: 35px; opacity: 0; }
+  }
+
+  .connector.failed {
+    background: var(--danger);
+  }
+
+  .connector.failed::after {
+    border-color: var(--danger);
+  }
+
+  .connector.failed .particle {
+    display: none;
+  }
+
+  .result {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  .result-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .result.failed .result-title {
+    color: var(--danger);
+  }
+
+  .detail {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .pipeline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 14px;
+  }
+
+  .node {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    padding: 6px 9px;
+    border-radius: 5px;
+    font-family: monospace;
+    font-size: 11px;
+    animation: appear .3s ease both;
+  }
+
+  .arrow {
+    color: var(--muted);
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  footer {
+    border-top: 1px solid var(--border);
+    margin-top: 22px;
+    padding-top: 12px;
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+
+  @media (max-width: 420px) {
+    main { padding: 14px; }
+    .entry { font-size: 12px; }
+    button { font-size: 12px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::after, *::before {
+      animation: none !important;
+      transition: none !important;
+    }
+    .particle { display: none; }
+  }
+</style>
+</head>
+
+<body>
+<main>
+
+  <div class="eyebrow">
+    CUDA PROGRAMMING GUIDE
+  </div>
+
+  <h1>fatbin 代码选择演示</h1>
+
+  <div class="subtitle">
+    GPU Code Selection at Runtime
+  </div>
+
+  <div class="label">
+    GPU Compute Capability
+  </div>
+
+  <div class="controls" id="controls">
+    <button data-cc="8.0">8.0</button>
+    <button data-cc="8.6">8.6</button>
+    <button data-cc="8.9">8.9</button>
+    <button data-cc="9.0">9.0</button>
+    <button data-cc="10.0">10.0</button>
+    <button data-cc="12.0">12.0</button>
+  </div>
+
+  <div class="fatbin">
+
+    <div class="fatbin-header">
+      fatbin
+      <small>GPU CODE CONTAINER</small>
+    </div>
+
+    <div class="entry" id="ptx120">
+      compute_120 PTX
+      <span class="check">✓</span>
+    </div>
+
+    <div class="entry" id="sm80">
+      sm_80 CUBIN
+      <span class="check">✓</span>
+    </div>
+
+    <div class="entry" id="sm86">
+      sm_86 CUBIN
+      <span class="check">✓</span>
+    </div>
+
+    <div class="entry" id="sm100">
+      sm_100 CUBIN
+      <span class="check">✓</span>
+    </div>
+
+  </div>
+
+  <div class="connector" id="connector">
+    <div class="particle"></div>
+  </div>
+
+  <div class="result" id="result"
+       aria-live="polite">
+    <div class="result-title" id="title"></div>
+    <div class="detail" id="detail"></div>
+    <div class="pipeline" id="pipeline"></div>
+  </div>
+
+  <footer>
+    CUDA PLATFORM · PTX / CUBIN / FATBIN
+  </footer>
+
+</main>
+
+<script>
+  const configurations = {
+    "8.0": {
+      selected: "sm80",
+      title: "✓ 加载 sm_80 cubin",
+      detail: "使用已经编译好的 GPU 二进制代码。",
+      pipeline: ["sm_80 cubin", "GPU (CC 8.0)"]
+    },
+
+    "8.6": {
+      selected: "sm86",
+      title: "✓ 加载 sm_86 cubin",
+      detail: "加载与当前 GPU 架构匹配的二进制代码。",
+      pipeline: ["sm_86 cubin", "GPU (CC 8.6)"]
+    },
+
+    "8.9": {
+      selected: "sm86",
+      title: "✓ 加载 sm_86 cubin",
+      detail: "利用同一 Compute Capability 主版本内的二进制兼容性。",
+      pipeline: ["sm_86 cubin", "GPU (CC 8.9)"]
+    },
+
+    "9.0": {
+      selected: null,
+      title: "× 没有兼容的 GPU 代码",
+      detail: "现有 cubin 不兼容，compute_120 PTX 的目标版本高于当前 GPU。",
+      pipeline: ["fatbin", "Load Failure"]
+    },
+
+    "10.0": {
+      selected: "sm100",
+      title: "✓ 加载 sm_100 cubin",
+      detail: "加载与当前 GPU 架构匹配的二进制代码。",
+      pipeline: ["sm_100 cubin", "GPU (CC 10.0)"]
+    },
+
+    "12.0": {
+      selected: "ptx120",
+      title: "✓ JIT 编译 compute_120 PTX",
+      detail: "由 NVIDIA Driver 生成 sm_120 对应的 GPU 二进制代码。",
+      pipeline: [
+        "compute_120 PTX",
+        "Driver JIT",
+        "sm_120 cubin",
+        "GPU"
+      ]
+    }
+  };
+
+  function update(cc) {
+    const config = configurations[cc];
+
+    document.querySelectorAll("button[data-cc]")
+      .forEach(button => {
+        const active = button.dataset.cc === cc;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active);
+      });
+
+    document.querySelectorAll(".entry")
+      .forEach(entry => {
+        entry.classList.toggle(
+          "active", entry.id === config.selected
+        );
+      });
+
+    document.getElementById("title").textContent =
+      config.title;
+
+    document.getElementById("detail").textContent =
+      config.detail;
+
+    document.getElementById("result")
+      .classList.toggle("failed", !config.selected);
+
+    document.getElementById("connector")
+      .classList.toggle("failed", !config.selected);
+
+    const pipeline = document.getElementById("pipeline");
+    pipeline.replaceChildren();
+
+    config.pipeline.forEach((name, index) => {
+
+      if (index > 0) {
+        const arrow = document.createElement("span");
+        arrow.className = "arrow";
+        arrow.textContent = "→";
+        pipeline.appendChild(arrow);
+      }
+
+      const node = document.createElement("span");
+      node.className = "node";
+      node.textContent = name;
+      node.style.animationDelay = `${index * 0.12}s`;
+      pipeline.appendChild(node);
+    });
+  }
+
+  document.querySelectorAll("button[data-cc]")
+    .forEach(button => {
+      button.addEventListener("click", () => {
+        update(button.dataset.cc);
+      });
+    });
+
+  update("12.0");
+</script>
+
+</body>
+</html>
